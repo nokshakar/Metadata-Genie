@@ -1,0 +1,6 @@
+{
+  "name": "StockGenie: Adobe Stock Metadata Generator",
+  "description": "Generate optimized titles, keywords, and AI prompts for Adobe Stock images with bulk export and API key rotation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
