@@ -17,7 +17,11 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Toaster, toast } from "sonner";
-import Papa from "papaparse";
+
+import {
+  ADOBE_STOCK_CATEGORIES,
+  downloadAdobeStockCsv,
+} from "@/lib/adobeStockCsv";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -142,6 +146,7 @@ export default function App() {
   const [totalToProcess, setTotalToProcess] = useState(0);
   const [processedCount, setProcessedCount] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState<string>("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const keyInputRef = useRef<HTMLInputElement>(null);
@@ -338,19 +343,15 @@ export default function App() {
       return;
     }
 
-    const data = completed.map((img) => ({
-      Filename: img.file.name,
-      Title: img.metadata?.title,
-      Keywords: img.metadata?.keywords.join(", "),
+    const rows = completed.map((img) => ({
+      filename: img.file.name,
+      title: img.metadata?.title ?? "",
+      keywords: img.metadata?.keywords ?? [],
+      category: categoryId || undefined,
     }));
 
-    const csv = Papa.unparse(data);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", "adobe_stock_metadata.csv");
-    link.click();
+    downloadAdobeStockCsv(rows, "adobe_stock_metadata.csv");
+    toast.success(`Adobe Stock CSV exported (${rows.length} rows)`);
   };
 
   const downloadPrompts = () => {
@@ -390,46 +391,85 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground font-sans p-4 md:p-8 transition-colors duration-300">
-      <Toaster position="top-right" />
-      
-      <div className="max-w-7xl mx-auto space-y-8">
+    <div className="relative min-h-screen text-foreground font-sans p-4 md:p-8 transition-colors duration-300 overflow-hidden">
+      {/* Ambient liquid-glass blobs */}
+      <div
+        aria-hidden
+        className="liquid-blob"
+        style={{
+          width: 520,
+          height: 520,
+          top: -120,
+          left: -120,
+          background: "radial-gradient(circle at 30% 30%, #8ab4ff, transparent 60%)",
+        }}
+      />
+      <div
+        aria-hidden
+        className="liquid-blob"
+        style={{
+          width: 600,
+          height: 600,
+          top: "30%",
+          right: -160,
+          background: "radial-gradient(circle at 70% 30%, #ffb8c7, transparent 60%)",
+          animationDelay: "4s",
+        }}
+      />
+      <div
+        aria-hidden
+        className="liquid-blob"
+        style={{
+          width: 460,
+          height: 460,
+          bottom: -140,
+          left: "40%",
+          background: "radial-gradient(circle at 40% 40%, #a5f3fc, transparent 60%)",
+          animationDelay: "8s",
+        }}
+      />
+
+      <Toaster position="top-right" toastOptions={{ className: "glass" }} />
+
+      <div className="relative z-10 max-w-7xl mx-auto space-y-8">
         {/* Header */}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-4xl font-bold tracking-tight text-foreground">StockGenie</h1>
-            <p className="text-muted-foreground mt-1">Adobe Stock Metadata & AI Prompt Generator</p>
+            <h1 className="text-4xl font-bold tracking-tight bg-gradient-to-br from-foreground via-foreground to-foreground/60 bg-clip-text text-transparent">
+              StockGenie
+            </h1>
+            <p className="text-muted-foreground mt-1">Adobe Stock Metadata &amp; AI Prompt Generator</p>
           </div>
           <div className="flex items-center gap-2">
             <Button
               variant="ghost"
               size="icon"
               onClick={toggleTheme}
-              className="mr-2"
+              className="glass glass-interactive rounded-full mr-1"
             >
               {theme === "light" ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
             </Button>
-            <div className="flex bg-card rounded-lg p-1 border border-border mr-2">
-              <Button 
+            <div className="glass rounded-full p-1 flex mr-1">
+              <Button
                 variant={activeMode === "metadata" ? "secondary" : "ghost"}
                 size="sm"
                 onClick={() => setActiveMode("metadata")}
-                className="h-8 px-3"
+                className={`h-8 px-4 rounded-full transition-all ${activeMode === "metadata" ? "glass shadow-sm" : "bg-transparent hover:bg-white/10"}`}
               >
                 Metadata
               </Button>
-              <Button 
+              <Button
                 variant={activeMode === "prompt" ? "secondary" : "ghost"}
                 size="sm"
                 onClick={() => setActiveMode("prompt")}
-                className="h-8 px-3"
+                className={`h-8 px-4 rounded-full transition-all ${activeMode === "prompt" ? "glass shadow-sm" : "bg-transparent hover:bg-white/10"}`}
               >
                 AI Prompt
               </Button>
             </div>
-            <Button 
-              variant="outline" 
-              className="bg-card border-border hover:bg-accent"
+            <Button
+              variant="outline"
+              className="glass glass-interactive border-transparent"
               onClick={() => keyInputRef.current?.click()}
             >
               <Key className="w-4 h-4 mr-2" />
@@ -456,7 +496,7 @@ export default function App() {
           >
             {/* Controls Panel */}
           <aside className="lg:col-span-4 space-y-6">
-            <Card className="border-none shadow-sm bg-card">
+            <Card className="glass glass-panel border-none shadow-none bg-transparent">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <Settings2 className="w-5 h-5" />
@@ -510,8 +550,8 @@ export default function App() {
                 )}
 
                 <div className="space-y-3">
-                  <Button 
-                    className="w-full bg-primary text-primary-foreground hover:opacity-90"
+                  <Button
+                    className="w-full glass-interactive bg-primary text-primary-foreground hover:opacity-95 shadow-md"
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <Plus className="w-4 h-4 mr-2" />
@@ -527,9 +567,9 @@ export default function App() {
                   />
                   
                   <div className="grid grid-cols-2 gap-2">
-                    <Button 
-                      variant="secondary" 
-                      className="w-full"
+                    <Button
+                      variant="secondary"
+                      className="w-full glass glass-interactive border-transparent"
                       disabled={images.length === 0 || isProcessingAll}
                       onClick={activeMode === "metadata" ? processAll : processAllPrompts}
                     >
@@ -540,9 +580,9 @@ export default function App() {
                       )}
                       {activeMode === "metadata" ? "Process All" : "Generate All"}
                     </Button>
-                    <Button 
-                      variant="outline" 
-                      className="w-full text-red-500 hover:text-red-600 border-red-100 hover:border-red-200"
+                    <Button
+                      variant="outline"
+                      className="w-full glass glass-interactive text-red-500 hover:text-red-600 border-transparent"
                       disabled={images.length === 0 || isProcessingAll}
                       onClick={clearAll}
                     >
@@ -554,28 +594,49 @@ export default function App() {
               </CardContent>
             </Card>
 
-            <Card className="border-none shadow-sm bg-card">
+            <Card className="glass glass-panel border-none shadow-none bg-transparent">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <Download className="w-5 h-5" />
                   Export Options
                 </CardTitle>
+                <CardDescription>
+                  Adobe Stock-ready CSV (Filename, Title, Keywords, Category, Releases)
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {images.some(img => img.metadata) && (
-                  <Button 
-                    variant="outline" 
-                    className="w-full justify-start bg-card border-border hover:bg-accent"
+                <div className="space-y-2">
+                  <Label htmlFor="adobe-category" className="text-xs uppercase tracking-wider text-muted-foreground">
+                    Default Adobe Stock Category (optional)
+                  </Label>
+                  <select
+                    id="adobe-category"
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="glass w-full h-9 px-3 rounded-md text-sm bg-transparent focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="">No category</option>
+                    {ADOBE_STOCK_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.id}. {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {images.some((img) => img.metadata) && (
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start glass glass-interactive border-transparent"
                     onClick={downloadCSV}
                   >
                     <FileText className="w-4 h-4 mr-2" />
                     Download Adobe Stock CSV
                   </Button>
                 )}
-                {images.some(img => img.prompt) && (
-                  <Button 
-                    variant="outline" 
-                    className="w-full justify-start bg-card border-border hover:bg-accent"
+                {images.some((img) => img.prompt) && (
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start glass glass-interactive border-transparent"
                     onClick={downloadPrompts}
                   >
                     <FileText className="w-4 h-4 mr-2" />
@@ -589,7 +650,7 @@ export default function App() {
           {/* Main Content Area */}
           <main className="lg:col-span-8 space-y-6">
             {isProcessingAll && (
-              <Card className="border-none shadow-sm bg-card p-4">
+              <Card className="glass glass-panel border-none shadow-none bg-transparent p-4">
                 <div className="space-y-2">
                   <div className="flex justify-between text-sm font-medium">
                     <span>
@@ -604,12 +665,12 @@ export default function App() {
             )}
 
             {images.length === 0 ? (
-              <div 
-                className="h-[400px] border-2 border-dashed border-border rounded-2xl flex flex-col items-center justify-center text-muted-foreground bg-card/50 cursor-pointer hover:bg-card/80 transition-colors"
+              <div
+                className="glass glass-panel glass-interactive h-[400px] border border-dashed border-white/40 dark:border-white/15 rounded-3xl flex flex-col items-center justify-center text-muted-foreground cursor-pointer transition-all hover:scale-[1.01]"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload className="w-12 h-12 mb-4 opacity-20" />
-                <p className="text-lg font-medium">Drag and drop images here</p>
+                <Upload className="w-12 h-12 mb-4 opacity-40" />
+                <p className="text-lg font-medium text-foreground">Drag and drop images here</p>
                 <p className="text-sm">or click to browse files</p>
               </div>
             ) : (
@@ -624,7 +685,7 @@ export default function App() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95 }}
                       >
-                        <Card className="border-none shadow-sm overflow-hidden bg-card">
+                        <Card className="glass glass-panel border-none shadow-none bg-transparent overflow-hidden">
                           <div className="flex flex-col md:flex-row">
                             <ImagePreview 
                               img={img} 
