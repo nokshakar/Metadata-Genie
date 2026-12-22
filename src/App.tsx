@@ -12,6 +12,7 @@ import {
   Plus,
   Loader2,
   ExternalLink,
+  Sparkles,
   Sun,
   Moon
 } from "lucide-react";
@@ -310,10 +311,10 @@ export default function App() {
     });
   };
 
-  const processMetadata = async (id: string) => {
-    if (!requireApiKey()) return;
+  const processMetadata = async (id: string): Promise<boolean> => {
+    if (!requireApiKey()) return false;
     const img = images.find((i) => i.id === id);
-    if (!img || img.status === "processing") return;
+    if (!img || img.status === "processing") return false;
 
     setImages((prev) =>
       prev.map((i) => (i.id === id ? { ...i, status: "processing", error: undefined } : i))
@@ -334,6 +335,7 @@ export default function App() {
         )
       );
       playBeep();
+      return true;
     } catch (error: any) {
       console.error(error);
       setImages((prev) =>
@@ -342,13 +344,14 @@ export default function App() {
         )
       );
       toast.error(`Error processing ${img.file.name}: ${error.message}`);
+      return false;
     }
   };
 
-  const processPrompt = async (id: string) => {
-    if (!requireApiKey()) return;
+  const processPrompt = async (id: string): Promise<boolean> => {
+    if (!requireApiKey()) return false;
     const img = images.find((i) => i.id === id);
-    if (!img || img.promptStatus === "processing") return;
+    if (!img || img.promptStatus === "processing") return false;
 
     setImages((prev) =>
       prev.map((i) => (i.id === id ? { ...i, promptStatus: "processing" } : i))
@@ -364,53 +367,73 @@ export default function App() {
         )
       );
       playBeep();
+      return true;
     } catch (error: any) {
       console.error(error);
       setImages((prev) =>
         prev.map((i) => (i.id === id ? { ...i, promptStatus: "error" } : i))
       );
       toast.error(`Error generating prompt for ${img.file.name}: ${error.message}`);
+      return false;
     }
   };
 
+  // One button generates for every uploaded image: images without a result
+  // first; if all already have one, it regenerates all of them.
   const processAll = async () => {
+    if (isProcessingAll || images.length === 0) return;
     if (!requireApiKey()) return;
-    const idleImages = images.filter((img) => img.status !== "completed");
-    if (idleImages.length === 0) return;
+    const pending = images.filter((img) => img.status !== "completed");
+    const targets = pending.length > 0 ? pending : images;
 
     setIsProcessingAll(true);
-    setTotalToProcess(idleImages.length);
+    setTotalToProcess(targets.length);
     setProcessedCount(0);
-    
-    let count = 0;
-    for (const img of idleImages) {
-      await processMetadata(img.id);
-      count++;
-      setProcessedCount(count);
+
+    let done = 0;
+    let succeeded = 0;
+    for (const img of targets) {
+      if (await processMetadata(img.id)) succeeded++;
+      done++;
+      setProcessedCount(done);
     }
-    
+
     setIsProcessingAll(false);
-    toast.success("All images processed!");
+    if (succeeded === targets.length) {
+      toast.success(`Metadata generated for all ${targets.length} image${targets.length === 1 ? "" : "s"}!`);
+    } else {
+      toast.error(
+        `Metadata generated for ${succeeded} of ${targets.length} images — failed ones are marked ERROR, press Generate Metadata to retry them.`
+      );
+    }
   };
 
   const processAllPrompts = async () => {
+    if (isProcessingAll || images.length === 0) return;
     if (!requireApiKey()) return;
-    const idleImages = images.filter((img) => img.promptStatus !== "completed");
-    if (idleImages.length === 0) return;
+    const pending = images.filter((img) => img.promptStatus !== "completed");
+    const targets = pending.length > 0 ? pending : images;
 
     setIsProcessingAll(true);
-    setTotalToProcess(idleImages.length);
+    setTotalToProcess(targets.length);
     setProcessedCount(0);
-    
-    let count = 0;
-    for (const img of idleImages) {
-      await processPrompt(img.id);
-      count++;
-      setProcessedCount(count);
+
+    let done = 0;
+    let succeeded = 0;
+    for (const img of targets) {
+      if (await processPrompt(img.id)) succeeded++;
+      done++;
+      setProcessedCount(done);
     }
-    
+
     setIsProcessingAll(false);
-    toast.success("All prompts generated!");
+    if (succeeded === targets.length) {
+      toast.success(`AI prompts generated for all ${targets.length} image${targets.length === 1 ? "" : "s"}!`);
+    } else {
+      toast.error(
+        `AI prompts generated for ${succeeded} of ${targets.length} images — failed ones are marked ERROR, press the button again to retry them.`
+      );
+    }
   };
 
   const copyToClipboard = (text: string, id: string) => {
@@ -725,30 +748,46 @@ export default function App() {
                     onChange={handleImageUpload} 
                   />
                   
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button 
-                      variant="secondary" 
-                      className="w-full"
-                      disabled={images.length === 0 || isProcessingAll}
-                      onClick={activeMode === "metadata" ? processAll : processAllPrompts}
-                    >
-                      {isProcessingAll ? (
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      ) : (
-                        <Loader2 className="w-4 h-4 mr-2" />
-                      )}
-                      {activeMode === "metadata" ? "Process All" : "Generate All"}
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      className="w-full text-red-500 hover:text-red-600 border-red-100 hover:border-red-200"
-                      disabled={images.length === 0 || isProcessingAll}
-                      onClick={clearAll}
-                    >
-                      <Trash2 className="w-4 h-4 mr-2" />
-                      Clear All
-                    </Button>
-                  </div>
+                  {/* The single main action: generate for ALL uploaded images */}
+                  <Button
+                    size="lg"
+                    className="w-full h-14 text-base font-semibold shadow-sm"
+                    disabled={images.length === 0 || isProcessingAll}
+                    onClick={activeMode === "metadata" ? processAll : processAllPrompts}
+                  >
+                    {isProcessingAll ? (
+                      <>
+                        <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                        {activeMode === "metadata" ? "Generating" : "Generating prompts"}{" "}
+                        {processedCount}/{totalToProcess}…
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-5 h-5 mr-2" />
+                        {activeMode === "metadata" ? "Generate Metadata" : "Generate AI Prompts"}
+                      </>
+                    )}
+                  </Button>
+                  <p className="text-xs text-center text-muted-foreground -mt-1">
+                    {images.length === 0
+                      ? "Add images first, then generate metadata for all of them in one click."
+                      : activeMode === "metadata"
+                        ? images.every((img) => img.status === "completed")
+                          ? "All images already have metadata — this regenerates all of them."
+                          : `Generates title & keywords for all ${images.length} uploaded image${images.length === 1 ? "" : "s"} that don't have metadata yet, in one click.`
+                        : images.every((img) => img.promptStatus === "completed")
+                          ? "All images already have a prompt — this regenerates all of them."
+                          : "Generates an AI prompt for every image that doesn't have one yet."}
+                  </p>
+                  <Button
+                    variant="outline"
+                    className="w-full text-red-500 hover:text-red-600 border-red-100 hover:border-red-200"
+                    disabled={images.length === 0 || isProcessingAll}
+                    onClick={clearAll}
+                  >
+                    <Trash2 className="w-4 h-4 mr-2" />
+                    Clear All
+                  </Button>
                 </div>
               </CardContent>
             </Card>
@@ -792,8 +831,8 @@ export default function App() {
                 <div className="space-y-2">
                   <div className="flex justify-between text-sm font-medium">
                     <span>
-                      {activeMode === "metadata" ? "Processing Metadata" : "Generating AI Prompts"} 
-                      ({processedCount}/{totalToProcess})
+                      {activeMode === "metadata" ? "Generating metadata" : "Generating AI prompts"}{" "}
+                      {processedCount}/{totalToProcess}…
                     </span>
                     <span>{Math.round((processedCount / totalToProcess) * 100) || 0}%</span>
                   </div>
