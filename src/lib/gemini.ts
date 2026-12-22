@@ -73,7 +73,7 @@ export class GeminiService {
         lastError = error;
       }
     }
-    throw lastError || new Error("All API keys failed.");
+    throw lastError || new Error("Add your own Gemini API key first — paste it in the API Key box.");
   }
 
   async generateAIPrompt(
@@ -117,7 +117,7 @@ export class GeminiService {
         lastError = error;
       }
     }
-    throw lastError || new Error("All API keys failed.");
+    throw lastError || new Error("Add your own Gemini API key first — paste it in the API Key box.");
   }
 }
 

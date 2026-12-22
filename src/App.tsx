@@ -41,6 +41,34 @@ interface ProcessedImage {
   error?: string;
 }
 
+const API_KEYS_STORAGE_KEY = "stockgenie.geminiApiKeys.v1";
+const ENV_GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
+
+const parseApiKeys = (value: string): string[] =>
+  Array.from(
+    new Set(
+      value
+        .split(/[\s,]+/)
+        .map((key) => key.trim())
+        .filter(Boolean)
+    )
+  );
+
+const loadSavedApiKeys = (): string[] => {
+  try {
+    const saved = window.localStorage.getItem(API_KEYS_STORAGE_KEY);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed)
+      ? parseApiKeys(parsed.filter((key) => typeof key === "string").join("\n"))
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+const maskApiKey = (key: string) => `••••${key.slice(-4)}`;
+
 const CircularProgress = ({ progress }: { progress: number }) => {
   const radius = 36;
   const circumference = 2 * Math.PI * radius;
@@ -133,7 +161,8 @@ const ImagePreview = ({
 
 export default function App() {
   const [images, setImages] = useState<ProcessedImage[]>([]);
-  const [apiKeys, setApiKeys] = useState<string[]>([]);
+  const [apiKeys, setApiKeys] = useState<string[]>(loadSavedApiKeys);
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [titleWordCount, setTitleWordCount] = useState(10);
   const [keywordCount, setKeywordCount] = useState(43);
   const [activeMode, setActiveMode] = useState<"metadata" | "prompt">("metadata");
@@ -145,6 +174,9 @@ export default function App() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const keyInputRef = useRef<HTMLInputElement>(null);
+  const apiKeyCardRef = useRef<HTMLDivElement>(null);
+  const apiKeyPasteRef = useRef<HTMLInputElement>(null);
+  const hasApiKey = apiKeys.length > 0 || ENV_GEMINI_API_KEY.length > 0;
 
   const playBeep = () => {
     try {
@@ -182,6 +214,54 @@ export default function App() {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
 
+  // Keep the service and browser storage in sync with the user's own keys.
+  React.useEffect(() => {
+    geminiService.setKeys(
+      apiKeys.length > 0 ? apiKeys : ENV_GEMINI_API_KEY ? [ENV_GEMINI_API_KEY] : []
+    );
+    try {
+      if (apiKeys.length > 0) {
+        window.localStorage.setItem(API_KEYS_STORAGE_KEY, JSON.stringify(apiKeys));
+      } else {
+        window.localStorage.removeItem(API_KEYS_STORAGE_KEY);
+      }
+    } catch {
+      // Storage can be unavailable (private mode); keys still work for this session.
+    }
+  }, [apiKeys]);
+
+  const focusApiKeySettings = () => {
+    apiKeyCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => apiKeyPasteRef.current?.focus(), 350);
+  };
+
+  const requireApiKey = () => {
+    if (hasApiKey) return true;
+    toast.error("Add your own Gemini API key first — paste it in the API Key box.");
+    focusApiKeySettings();
+    return false;
+  };
+
+  const saveApiKeys = () => {
+    const keys = parseApiKeys(apiKeyDraft);
+    if (keys.length === 0) {
+      toast.error("Paste your Gemini API key first.");
+      apiKeyPasteRef.current?.focus();
+      return;
+    }
+    setApiKeys(keys);
+    setApiKeyDraft("");
+    toast.success(
+      `${keys.length} API key${keys.length === 1 ? "" : "s"} saved in this browser`
+    );
+  };
+
+  const clearApiKeys = () => {
+    setApiKeys([]);
+    setApiKeyDraft("");
+    toast.success("Saved API keys removed from this browser");
+  };
+
   // Handle Image Upload
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []) as File[];
@@ -204,10 +284,15 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (event) => {
       const content = event.target?.result as string;
-      const keys = content.split(/\r?\n/).map(k => k.trim()).filter(k => k.length > 0);
+      const keys = parseApiKeys(content);
+      if (keys.length === 0) {
+        toast.error("No API keys found in that file.");
+        return;
+      }
       setApiKeys(keys);
-      geminiService.setKeys(keys);
-      toast.success(`Loaded ${keys.length} API keys`);
+      toast.success(
+        `Loaded ${keys.length} API key${keys.length === 1 ? "" : "s"} and saved in this browser`
+      );
     };
     reader.readAsText(file);
     if (keyInputRef.current) keyInputRef.current.value = "";
@@ -226,6 +311,7 @@ export default function App() {
   };
 
   const processMetadata = async (id: string) => {
+    if (!requireApiKey()) return;
     const img = images.find((i) => i.id === id);
     if (!img || img.status === "processing") return;
 
@@ -260,6 +346,7 @@ export default function App() {
   };
 
   const processPrompt = async (id: string) => {
+    if (!requireApiKey()) return;
     const img = images.find((i) => i.id === id);
     if (!img || img.promptStatus === "processing") return;
 
@@ -287,6 +374,7 @@ export default function App() {
   };
 
   const processAll = async () => {
+    if (!requireApiKey()) return;
     const idleImages = images.filter((img) => img.status !== "completed");
     if (idleImages.length === 0) return;
 
@@ -306,6 +394,7 @@ export default function App() {
   };
 
   const processAllPrompts = async () => {
+    if (!requireApiKey()) return;
     const idleImages = images.filter((img) => img.promptStatus !== "completed");
     if (idleImages.length === 0) return;
 
@@ -427,21 +516,18 @@ export default function App() {
                 AI Prompt
               </Button>
             </div>
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               className="bg-card border-border hover:bg-accent"
-              onClick={() => keyInputRef.current?.click()}
+              onClick={focusApiKeySettings}
             >
               <Key className="w-4 h-4 mr-2" />
-              {apiKeys.length > 0 ? `${apiKeys.length} Keys Loaded` : "Upload API Keys"}
+              {apiKeys.length > 0
+                ? `${apiKeys.length} key${apiKeys.length === 1 ? "" : "s"} saved ${maskApiKey(apiKeys[0])}`
+                : ENV_GEMINI_API_KEY
+                  ? "API key ready"
+                  : "Add your API key"}
             </Button>
-            <input 
-              type="file" 
-              ref={keyInputRef} 
-              className="hidden" 
-              accept=".txt" 
-              onChange={handleKeyUpload} 
-            />
           </div>
         </header>
 
@@ -456,6 +542,119 @@ export default function App() {
           >
             {/* Controls Panel */}
           <aside className="lg:col-span-4 space-y-6">
+            <div ref={apiKeyCardRef}>
+              <Card className="border-none shadow-sm bg-card">
+                <CardHeader>
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    <Key className="w-5 h-5" />
+                    Your Gemini API Key
+                  </CardTitle>
+                  <CardDescription>
+                    Use your own key. It is stored only in this browser and sent
+                    only to Google's Gemini API.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {apiKeys.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium text-green-700 dark:text-green-400">
+                        {apiKeys.length} key{apiKeys.length === 1 ? "" : "s"} saved{" "}
+                        {maskApiKey(apiKeys[0])}
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {apiKeys.map((key) => (
+                          <span
+                            key={key}
+                            className="text-[11px] bg-muted px-2 py-0.5 rounded font-mono"
+                          >
+                            {maskApiKey(key)}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Paste new key(s) below to replace them, or remove the saved
+                        key(s) from this browser.
+                      </p>
+                    </div>
+                  ) : ENV_GEMINI_API_KEY ? (
+                    <p className="text-sm font-medium text-green-700 dark:text-green-400">
+                      A key from your local .env.local is ready to use. You can also
+                      paste your own key below to save it in this browser.
+                    </p>
+                  ) : (
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-lg border border-amber-100 dark:border-amber-900/50 space-y-2">
+                      <p className="text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
+                        No API key yet. Get a free Gemini API key from Google AI
+                        Studio, then paste it here.
+                      </p>
+                      <a
+                        href="https://aistudio.google.com/apikey"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-sm font-medium text-amber-900 dark:text-amber-100 underline underline-offset-4"
+                      >
+                        Get a free key at aistudio.google.com/apikey
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <Label htmlFor="gemini-api-key">Paste your Gemini API key</Label>
+                    <Input
+                      id="gemini-api-key"
+                      ref={apiKeyPasteRef}
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="AIza… (multiple keys: comma-separated)"
+                      value={apiKeyDraft}
+                      onChange={(e) => setApiKeyDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveApiKeys();
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Multiple keys are rotated automatically if one hits its limit.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button className="w-full" onClick={saveApiKeys}>
+                      <Key className="w-4 h-4 mr-2" />
+                      Save key
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={() => keyInputRef.current?.click()}
+                    >
+                      <Upload className="w-4 h-4 mr-2" />
+                      Upload .txt
+                    </Button>
+                  </div>
+                  <input
+                    type="file"
+                    ref={keyInputRef}
+                    className="hidden"
+                    accept=".txt"
+                    onChange={handleKeyUpload}
+                  />
+
+                  {apiKeys.length > 0 && (
+                    <Button
+                      variant="outline"
+                      className="w-full text-red-500 hover:text-red-600 border-red-100 hover:border-red-200"
+                      onClick={clearApiKeys}
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      Remove saved keys
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+
             <Card className="border-none shadow-sm bg-card">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
